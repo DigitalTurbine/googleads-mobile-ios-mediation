@@ -425,6 +425,88 @@ static NSString *const kDTExchangeWatermark = @"test_watermark";
   OCMVerifyAll(_nativeAdAssetsMock);
 }
 
+- (void)testDidRenderInViewWithoutViewTagsRegistersTheShownMediaViewAndTheIconAsset {
+  // The Google Mobile Ads SDK has placed the ad's media view in the layout's media view.
+  UIView *containerView = [[UIView alloc] init];
+  UIView *layoutMediaView = [[UIView alloc] init];
+  UIView *adMediaView = [[UIView alloc] init];
+  [layoutMediaView addSubview:adMediaView];
+  [containerView addSubview:layoutMediaView];
+  UIView *iconView = [[UIView alloc] init];
+  UIView *headlineView = [[UIView alloc] init];
+  OCMStub([_nativeAdAssetsMock mediaView]).andReturn(adMediaView);
+
+  NSDictionary<GADNativeAssetIdentifier, UIView *> *clickableAssetViews = @{
+    GADNativeMediaViewAsset : layoutMediaView,
+    GADNativeIconAsset : iconView,
+    GADNativeHeadlineAsset : headlineView
+  };
+
+  NSSet<UIView *> *expectedClickableViews =
+      [NSSet setWithObjects:layoutMediaView, headlineView, nil];
+  OCMExpect([_nativeAdAssetsMock
+      registerViewForInteraction:containerView
+                       mediaView:adMediaView
+                        iconView:iconView
+                  clickableViews:[OCMArg checkWithBlock:^BOOL(NSArray<UIView *> *views) {
+                    return views.count == expectedClickableViews.count &&
+                           [[NSSet setWithArray:views] isEqualToSet:expectedClickableViews];
+                  }]]);
+
+  AUTKMediationNativeAdEventDelegate *eventDelegate =
+      [self loadNativeAdSuccessWithSpotId:kDTExchangeSpotID];
+  id<GADMediationNativeAd> nativeAd = eventDelegate.nativeAd;
+
+  [nativeAd didRenderInView:containerView
+         clickableAssetViews:clickableAssetViews
+      nonclickableAssetViews:@{}
+              viewController:[[UIViewController alloc] init]];
+
+  OCMVerifyAll(_nativeAdAssetsMock);
+}
+
+- (void)testDidRenderInViewWithoutAMediaViewInTheLayoutRegistersNoMediaView {
+  // A layout without a media view: the ad is shown without its main image or video.
+  UIView *containerView = [[UIView alloc] init];
+  UIView *adMediaView = [[UIView alloc] init];
+  UIView *iconView = [[UIView alloc] init];
+  [containerView addSubview:iconView];
+  UIView *headlineView = [[UIView alloc] init];
+  OCMStub([_nativeAdAssetsMock mediaView]).andReturn(adMediaView);
+
+  NSDictionary<GADNativeAssetIdentifier, UIView *> *clickableAssetViews =
+      @{GADNativeIconAsset : iconView, GADNativeHeadlineAsset : headlineView};
+
+  OCMExpect([_nativeAdAssetsMock registerViewForInteraction:containerView
+                                                  mediaView:nil
+                                                   iconView:iconView
+                                             clickableViews:@[ headlineView ]]);
+
+  AUTKMediationNativeAdEventDelegate *eventDelegate =
+      [self loadNativeAdSuccessWithSpotId:kDTExchangeSpotID];
+  id<GADMediationNativeAd> nativeAd = eventDelegate.nativeAd;
+
+  [nativeAd didRenderInView:containerView
+         clickableAssetViews:clickableAssetViews
+      nonclickableAssetViews:@{}
+              viewController:[[UIViewController alloc] init]];
+
+  OCMVerifyAll(_nativeAdAssetsMock);
+}
+
+- (void)testHasVideoContentForAnImageAd {
+  // The Google Mobile Ads SDK shows the adapter's media view only for an ad with video content.
+  UIImageView *imageMediaView = [[UIImageView alloc] init];
+  OCMStub([_nativeAdAssetsMock mediaView]).andReturn(imageMediaView);
+
+  AUTKMediationNativeAdEventDelegate *eventDelegate =
+      [self loadNativeAdSuccessWithSpotId:kDTExchangeSpotID];
+  id<GADMediationNativeAd> nativeAd = eventDelegate.nativeAd;
+
+  XCTAssertTrue(nativeAd.hasVideoContent);
+  XCTAssertEqualObjects(nativeAd.mediaView, imageMediaView);
+}
+
 - (void)testIANativeAdDelegateCallbacks {
   AUTKMediationNativeAdEventDelegate *eventDelegate =
       [self loadNativeAdSuccessWithSpotId:kDTExchangeSpotID];

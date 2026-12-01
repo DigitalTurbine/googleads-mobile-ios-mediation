@@ -198,14 +198,10 @@
 }
 
 - (BOOL)hasVideoContent {
-  // we have found, that in order for the method: `- (UIView *)mediaView` to always be called
-  // and hence return the `mediaView`, which DTExchange SDK requires for both Image and Video types,
-  // this method should always return `YES`:
+  // YES for image ads too: the Google Mobile Ads SDK shows the adapter's media view only for an ad
+  // with video content. For other ads it draws its own image view from `images`, and the media view
+  // of the DT Exchange SDK, which holds the ad's privacy icon, would never be on screen.
   return YES;
-
-  // theoretically correct solution, but not working in practice,
-  // since DTExchange SDK Native Image Ad doesn't recognize visibility:
-  // return ![_nativeAdAssets.mediaView isKindOfClass:[UIImageView class]];
 }
 
 - (CGFloat)mediaContentAspectRatio {
@@ -248,23 +244,36 @@
   static const NSInteger kViewTagMediaView = 2;
   static const NSInteger kViewTagIcon = 4;
 
-  __block UIView *mediaView = nil;
-  __block UIView *iconView = nil;
-  NSMutableArray<UIView *> *otherClickableViews = NSMutableArray.array;
-
-  [clickableAssetViews enumerateKeysAndObjectsUsingBlock:^(GADNativeAssetIdentifier assetIdentifier,
-                                                           UIView *assetView, BOOL *stop) {
-    switch (assetView.tag) {
-      case kViewTagMediaView:
-        mediaView = assetView;
-        break;
-      case kViewTagIcon:
-        iconView = assetView;
-        break;
-      default:
-        GADMAdapterFyberMutableArrayAddObject(otherClickableViews, assetView);
+  UIView *mediaView = nil;
+  UIView *iconView = nil;
+  for (UIView *assetView in clickableAssetViews.allValues) {
+    if (assetView.tag == kViewTagMediaView) {
+      mediaView = assetView;
+    } else if (assetView.tag == kViewTagIcon) {
+      iconView = assetView;
     }
-  }];
+  }
+
+  // Without the DT Exchange view tags, the ad's media is shown when the Google Mobile Ads SDK has
+  // placed the ad's media view in the rendered view, which it does when the layout has a
+  // GADMediaView. A layout without one shows the ad without its main image or video, and the
+  // DT Exchange SDK gets no media view.
+  if (!mediaView) {
+    UIView *adMediaView = _nativeAdAssets.mediaView;
+    if ([adMediaView isDescendantOfView:view]) {
+      mediaView = adMediaView;
+    }
+  }
+  if (!iconView) {
+    iconView = clickableAssetViews[GADNativeIconAsset];
+  }
+
+  NSMutableArray<UIView *> *otherClickableViews = NSMutableArray.array;
+  for (UIView *assetView in clickableAssetViews.allValues) {
+    if (assetView != mediaView && assetView != iconView) {
+      GADMAdapterFyberMutableArrayAddObject(otherClickableViews, assetView);
+    }
+  }
 
   [_nativeAdAssets registerViewForInteraction:view
                                     mediaView:mediaView
